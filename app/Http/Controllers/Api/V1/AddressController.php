@@ -49,30 +49,16 @@ class AddressController extends Controller
     // -------------------------
     // Fonctionnalité : share
     // -------------------------
-    public function share(Request $request, $id)
+    public function share($id)
     {
-        $userId = $request->user()->id;
-
-        // Seul le créateur peut partager
-        $address = Address::where('user_id', $userId)
-            ->where('id', $id)
-            ->firstOrFail();
-
-        // Générer un share_code unique si inexistant
-        if (!$address->share_code) {
-            $address->share_code = Str::upper(Str::random(10));
-        }
-
-        // Mettre à jour le status pour indiquer que l'adresse est partagée
-        $address->status = 'shared';
-        $address->save();
+        $address = Address::findOrFail($id);
 
         return response()->json([
-            'share_link' => url('/s/' . $address->share_code),
-            'address' => $address,
+            'message' => 'Share code generated successfully',
+            'adrify_code' => $address->adrify_code,
+            'share_link' => url('/api/guest/addresses/' . $address->adrify_code),
         ]);
     }
-
 
     // -------------------------
     // Recherche dynamique

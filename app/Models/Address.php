@@ -33,15 +33,12 @@ class Address extends Model
     protected static function booted()
     {
         static::creating(function ($address) {
-            if (!$address->share_code) {
-                do {
-                    $code = Str::upper(Str::random(8)); // 8 caractères alphanumériques
-                } while (self::where('share_code', $code)->exists());
-
-                $address->share_code = $code;
+            if (empty($address->adrify_code)) {
+                $address->adrify_code = \App\Services\AdrifyCodeGenerator::generate();
             }
         });
     }
+
 
     // Relation avec l'utilisateur
     public function user()
