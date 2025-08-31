@@ -13,6 +13,30 @@ return new class extends Migration
     {
         Schema::create('addresses', function (Blueprint $table) {
             $table->id();
+
+            // Relation utilisateur
+            $table->foreignId('user_id')->constrained()->onDelete('cascade');
+
+            // Champs du système d'adressage guinéen
+            $table->string('house_number')->nullable();
+            $table->string('street_name')->nullable();
+            $table->string('quartier');
+            $table->string('commune');
+            $table->string('prefecture')->nullable();
+            $table->string('landmark')->nullable();
+
+            // Type et usage
+            $table->string('address_type')->nullable();    // résidentielle, commerciale, institutionnelle, autre
+            $table->string('building_type')->nullable();   // maison, immeuble, bureau...
+
+            // Photo du bâtiment
+            $table->string('photo')->nullable();
+
+            // Coordonnées GPS
+            $table->decimal('latitude', 10, 7);
+            $table->decimal('longitude', 10, 7);
+
+            // Timestamps
             $table->timestamps();
         });
     }
