@@ -9,6 +9,45 @@ use Illuminate\Http\Request;
 
 class AddressController extends Controller
 {
+    public function search(Request $request)
+    {
+        $query = Address::query();
+
+        // L'utilisateur ne voit que ses adresses
+        $query->where('user_id', $request->user()->id);
+
+        // Filtrage dynamique
+        if ($request->filled('house_number')) {
+            $query->where('house_number', $request->house_number);
+        }
+
+        if ($request->filled('street_name')) {
+            $query->where('street_name', 'like', '%' . $request->street_name . '%');
+        }
+
+        if ($request->filled('quartier')) {
+            $query->where('quartier', 'like', '%' . $request->quartier . '%');
+        }
+
+        if ($request->filled('commune')) {
+            $query->where('commune', 'like', '%' . $request->commune . '%');
+        }
+
+        if ($request->filled('prefecture')) {
+            $query->where('prefecture', 'like', '%' . $request->prefecture . '%');
+        }
+
+        if ($request->filled('building_type')) {
+            $query->where('building_type', $request->building_type);
+        }
+
+        // Pagination
+        $perPage = $request->input('per_page', 15);
+        $addresses = $query->paginate($perPage);
+
+        return response()->json($addresses);
+    }
+
     // Liste des adresses de l'utilisateur
     public function index(Request $request)
     {
