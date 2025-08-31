@@ -23,6 +23,8 @@ class Address extends Model
         'photo',
         'latitude',
         'longitude',
+        'validated_status',
+        'validated_at',
     ];
 
     // -------------------------

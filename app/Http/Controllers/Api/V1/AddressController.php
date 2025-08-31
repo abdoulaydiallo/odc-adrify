@@ -13,6 +13,23 @@ use Endroid\QrCode\Writer\PngWriter;
 
 class AddressController extends Controller
 {
+    public function validateAddress(Request $request, $id)
+    {
+        $request->validate([
+            'status' => 'required|in:validated,rejected',
+        ]);
+
+        $address = Address::findOrFail($id);
+
+        $address->validated_status = $request->status;
+        $address->validated_at = $request->status === 'validated' ? now() : null;
+        $address->save();
+
+        return response()->json([
+            'message' => 'Address validation updated successfully',
+            'address' => $address
+        ]);
+    }
     // -------------------------
     // Feature : Cartographie
     // -------------------------
@@ -54,30 +71,6 @@ class AddressController extends Controller
             'share_link' => url('/s/' . $address->share_code),
             'address' => $address,
         ]);
-    }
-
-    // -------------------------
-    // Fonctionnalité : validateAddress
-    // -------------------------
-    public function validateAddress(Request $request, $id)
-    {
-        $userId = $request->user()->id;
-
-        $address = Address::where(function ($q) use ($userId) {
-            $q->where('user_id', $userId)
-                ->orWhereHas('users', function ($q) use ($userId) {
-                    $q->where('user_id', $userId);
-                });
-        })
-            ->where('id', $id)
-            ->firstOrFail();
-
-        $address->update([
-            'validated_at' => now(),
-            'validated_by' => $userId,
-        ]);
-
-        return response()->json(['message' => 'Adresse validée', 'address' => $address]);
     }
 
 
