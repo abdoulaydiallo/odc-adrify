@@ -11,7 +11,7 @@ use Laravel\Sanctum\HasApiTokens;
 class User extends Authenticatable
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
-    use HasFactory, Notifiable, HasApiTokens; 
+    use HasFactory, Notifiable, HasApiTokens;
 
     /**
      * The attributes that are mass assignable.
@@ -52,5 +52,14 @@ class User extends Authenticatable
     {
         return $this->hasMany(Address::class);
     }
-}
 
+    public function sharedAddresses()
+    {
+        return $this->belongsToMany(Address::class)->withPivot('role')->withTimestamps();
+    }
+
+    public function favoriteAddresses()
+    {
+        return $this->belongsToMany(Address::class, 'address_user_favorites')->withTimestamps();
+    }
+}

@@ -2,150 +2,236 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Http\Controllers\Controller;
 use App\Models\Address;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Http\Request;
+use App\Http\Controllers\Controller;
+use Illuminate\Support\Facades\Storage;
+use Endroid\QrCode\Builder\Builder;
+use Endroid\QrCode\Encoding\Encoding;
+use Illuminate\Support\Str;
+use Endroid\QrCode\Writer\PngWriter;
 
 class AddressController extends Controller
 {
-    public function search(Request $request)
+    // -------------------------
+    // Feature : Cartographie
+    // -------------------------
+    public function map(Request $request)
     {
-        $query = Address::query();
+        $userId = $request->user()->id;
 
-        // L'utilisateur ne voit que ses adresses
-        $query->where('user_id', $request->user()->id);
-
-        // Filtrage dynamique
-        if ($request->filled('house_number')) {
-            $query->where('house_number', $request->house_number);
-        }
-
-        if ($request->filled('street_name')) {
-            $query->where('street_name', 'like', '%' . $request->street_name . '%');
-        }
-
-        if ($request->filled('quartier')) {
-            $query->where('quartier', 'like', '%' . $request->quartier . '%');
-        }
-
-        if ($request->filled('commune')) {
-            $query->where('commune', 'like', '%' . $request->commune . '%');
-        }
-
-        if ($request->filled('prefecture')) {
-            $query->where('prefecture', 'like', '%' . $request->prefecture . '%');
-        }
-
-        if ($request->filled('building_type')) {
-            $query->where('building_type', $request->building_type);
-        }
-
-        // Pagination
-        $perPage = $request->input('per_page', 15);
-        $addresses = $query->paginate($perPage);
+        $addresses = Address::where('user_id', $userId)
+            ->orWhereHas('users', function ($q) use ($userId) {
+                $q->where('user_id', $userId);
+            })
+            ->get();
 
         return response()->json($addresses);
     }
 
-    // Liste des adresses de l'utilisateur
-    public function index(Request $request)
+    // -------------------------
+    // Fonctionnalité : share
+    // -------------------------
+    public function share(Request $request, $id)
     {
-        $addresses = $request->user()->addresses()->get();
-        return response()->json($addresses);
+        $userId = $request->user()->id;
+
+        // Seul le créateur peut partager
+        $address = Address::where('user_id', $userId)
+            ->where('id', $id)
+            ->firstOrFail();
+
+        // Générer un share_code unique si inexistant
+        if (!$address->share_code) {
+            $address->share_code = Str::upper(Str::random(10));
+        }
+
+        // Mettre à jour le status pour indiquer que l'adresse est partagée
+        $address->status = 'shared';
+        $address->save();
+
+        return response()->json([
+            'share_link' => url('/s/' . $address->share_code),
+            'address' => $address,
+        ]);
     }
 
-    // Créer une adresse
-    public function store(Request $request)
+    // -------------------------
+    // Fonctionnalité : validateAddress
+    // -------------------------
+    public function validateAddress(Request $request, $id)
     {
-        $request->validate([
-            'house_number' => 'nullable|string|max:50',
-            'street_name' => 'nullable|string|max:255',
-            'quartier' => 'required|string|max:255',
-            'commune' => 'required|string|max:255',
-            'prefecture' => 'nullable|string|max:255',
-            'landmark' => 'nullable|string|max:255',
-            'address_type' => 'nullable|string|max:100',
-            'building_type' => 'nullable|string|max:100',
-            'latitude' => 'required|numeric|between:-90,90',
-            'longitude' => 'required|numeric|between:-180,180',
-            'photo' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
+        $userId = $request->user()->id;
+
+        $address = Address::where(function ($q) use ($userId) {
+            $q->where('user_id', $userId)
+                ->orWhereHas('users', function ($q) use ($userId) {
+                    $q->where('user_id', $userId);
+                });
+        })
+            ->where('id', $id)
+            ->firstOrFail();
+
+        $address->update([
+            'validated_at' => now(),
+            'validated_by' => $userId,
         ]);
 
-        $data = $request->except('photo'); // On prend tous les champs sauf la photo
+        return response()->json(['message' => 'Adresse validée', 'address' => $address]);
+    }
 
-        // Upload photo si existe
+
+    // -------------------------
+    // Recherche dynamique
+    // -------------------------
+    public function search(Request $request)
+    {
+        $userId = $request->user()->id;
+        $query  = $request->input('q');
+
+        $addresses = Address::where(function ($q) use ($userId) {
+            $q->where('user_id', $userId)
+                ->orWhereHas('users', fn($sub) => $sub->where('user_id', $userId));
+        })
+            ->when($query, function ($q) use ($query) {
+                $q->where('street', 'like', "%{$query}%")
+                    ->orWhere('district', 'like', "%{$query}%")
+                    ->orWhere('city', 'like', "%{$query}%")
+                    ->orWhere('landmark', 'like', "%{$query}%");
+            })
+            ->get();
+
+        return response()->json($addresses);
+    }
+    
+    // -------------------------
+    // INDEX : liste des adresses accessibles à l’utilisateur
+    // -------------------------
+    public function index(Request $request)
+    {
+        $addresses = Address::where('user_id', $request->user()->id)
+            ->orWhereHas('users', fn($q) => $q->where('user_id', $request->user()->id))
+            ->get();
+
+        return response()->json($addresses);
+    }
+
+    // -------------------------
+    // CRUD : store
+    // -------------------------
+    public function store(Request $request)
+    {
+        $data = $this->validateData($request);
+
         if ($request->hasFile('photo')) {
-            $file = $request->file('photo');
-            $filename = time() . '_' . $file->getClientOriginalName();
-            $path = $file->storeAs('addresses', $filename, 'public');
-            $data['photo'] = $path;
+            $data['photo'] = $this->uploadPhoto($request->file('photo'));
         }
 
         $address = $request->user()->addresses()->create($data);
 
-
         return response()->json([
             'message' => 'Adresse créée avec succès',
-            'address' => $address
+            'address' => $address,
+            'share_link' => url('/s/' . $address->share_code)
         ], 201);
     }
 
-    // Voir une adresse spécifique
+    // -------------------------
+    // CRUD : show
+    // -------------------------
     public function show(Request $request, $id)
     {
-        $address = Address::where('user_id', $request->user()->id)->findOrFail($id);
+        $userId = $request->user()->id;
+
+        $address = Address::where(function ($q) use ($userId) {
+            $q->where('user_id', $userId)                     // propriétaire
+                ->orWhereHas('users', function ($q) use ($userId) {
+                    $q->where('user_id', $userId);              // collaborateur
+                });
+        })
+            ->where('id', $id)                                    // id exact demandé
+            ->firstOrFail();
+
         return response()->json($address);
     }
 
-    // Modifier une adresse
+    // -------------------------
+    // CRUD : update
+    // -------------------------
     public function update(Request $request, $id)
     {
-        $address = Address::where('user_id', $request->user()->id)->findOrFail($id);
+        $userId = $request->user()->id;
 
-        $request->validate([
+        $address = Address::where(function ($q) use ($userId) {
+            $q->where('user_id', $userId)
+                ->orWhereHas('users', function ($q) use ($userId) {
+                    $q->where('user_id', $userId);
+                });
+        })
+            ->where('id', $id)
+            ->firstOrFail();
+
+        $address->update($request->all());
+
+        return response()->json($address);
+    }
+
+
+    // -------------------------
+    // CRUD : destroy
+    // -------------------------
+    public function destroy(Request $request, $id)
+    {
+        $userId = $request->user()->id;
+
+        $address = Address::where('user_id', $userId) // seul le propriétaire peut supprimer
+            ->where('id', $id)
+            ->firstOrFail();
+
+        $address->delete();
+
+        return response()->json(['message' => 'Adresse supprimée avec succès']);
+    }
+
+
+    // -------------------------
+    // Helpers
+    // -------------------------
+    private function generateQrCode($shareCode)
+    {
+        $qr = Builder::create()
+            ->writer(new PngWriter())
+            ->data(url('/s/' . $shareCode))
+            ->encoding(new Encoding('UTF-8'))
+            ->size(150)
+            ->margin(5)
+            ->build();
+
+        return 'data:image/png;base64,' . base64_encode($qr->getString());
+    }
+
+    private function uploadPhoto($file)
+    {
+        $filename = time() . '_' . $file->getClientOriginalName();
+        return $file->storeAs('addresses', $filename, 'public');
+    }
+
+    private function validateData(Request $request, $isUpdate = false)
+    {
+        $rules = [
             'house_number' => 'nullable|string|max:50',
             'street_name' => 'nullable|string|max:255',
-            'quartier' => 'sometimes|string|max:255',
-            'commune' => 'sometimes|string|max:255',
+            'quartier' => ($isUpdate ? 'sometimes|' : 'required|') . 'string|max:255',
+            'commune' => ($isUpdate ? 'sometimes|' : 'required|') . 'string|max:255',
             'prefecture' => 'nullable|string|max:255',
             'landmark' => 'nullable|string|max:255',
             'address_type' => 'nullable|string|max:100',
             'building_type' => 'nullable|string|max:100',
-            'latitude' => 'sometimes|numeric|between:-90,90',
-            'longitude' => 'sometimes|numeric|between:-180,180',
+            'latitude' => ($isUpdate ? 'sometimes|' : 'required|') . 'numeric|between:-90,90',
+            'longitude' => ($isUpdate ? 'sometimes|' : 'required|') . 'numeric|between:-180,180',
             'photo' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
-        ]);
+        ];
 
-        $data = $request->except('photo');
-
-        // Upload nouvelle photo si existante
-        if ($request->hasFile('photo')) {
-            // Supprimer ancienne photo si existante
-            if ($address->photo && Storage::disk('public')->exists($address->photo)) {
-                Storage::disk('public')->delete($address->photo);
-            }
-
-            $file = $request->file('photo');
-            $filename = time() . '_' . $file->getClientOriginalName();
-            $path = $file->storeAs('addresses', $filename, 'public');
-            $data['photo'] = $path;
-        }
-
-        $address->update($data);
-
-        return response()->json([
-            'message' => 'Adresse mise à jour avec succès',
-            'address' => $address
-        ]);
-    }
-
-    // Supprimer une adresse
-    public function destroy(Request $request, $id)
-    {
-        $address = Address::where('user_id', $request->user()->id)->findOrFail($id);
-        $address->delete();
-
-        return response()->json(['message' => 'Adresse supprimée avec succès']);
+        return $request->validate($rules);
     }
 }
