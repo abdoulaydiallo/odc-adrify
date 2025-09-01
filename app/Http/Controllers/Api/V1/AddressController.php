@@ -35,30 +35,63 @@ class AddressController extends Controller
     // -------------------------
     public function map(Request $request)
     {
-        $userId = $request->user()->id;
+        $query = Address::where('user_id', $request->user()->id)
+            ->orWhereHas('users', fn($q) => $q->where('user_id', $request->user()->id));
 
-        $addresses = Address::where('user_id', $userId)
-            ->orWhereHas('users', function ($q) use ($userId) {
-                $q->where('user_id', $userId);
-            })
-            ->get();
+        if ($request->filled('address_type')) {
+            $query->where('address_type', $request->address_type);
+        }
 
-        return response()->json($addresses);
+        $addresses = $query->get();
+
+        $data = $addresses->map(fn($address) => [
+            'id' => $address->id,
+            'house_number' => $address->house_number,
+            'street_name' => $address->street_name,
+            'quartier' => $address->quartier,
+            'commune' => $address->commune,
+            'prefecture' => $address->prefecture,
+            'latitude' => $address->latitude,
+            'longitude' => $address->longitude,
+            'photo' => $address->photo,
+            'address_type' => $address->address_type,
+            'building_type' => $address->building_type,
+            'status' => $address->status,
+            'is_validated' => $address->is_validated,
+            'share_link' => url('/s/' . $address->share_code),
+            'qr_code' => $this->generateQrCode($address->share_code)
+        ]);
+
+        return response()->json($data);
     }
 
     // -------------------------
     // Fonctionnalité : share
     // -------------------------
-    public function share($id)
+    public function share(Request $request, $id)
     {
-        $address = Address::findOrFail($id);
+        $userId = $request->user()->id;
+
+        // Seul le créateur peut partager
+        $address = Address::where('user_id', $userId)
+            ->where('id', $id)
+            ->firstOrFail();
+
+        // Générer un share_code unique si inexistant
+        if (!$address->share_code) {
+            $address->share_code = Str::upper(Str::random(10));
+        }
+
+        // Mettre à jour le status pour indiquer que l'adresse est partagée
+        $address->status = 'shared';
+        $address->save();
 
         return response()->json([
-            'message' => 'Share code generated successfully',
-            'adrify_code' => $address->adrify_code,
-            'share_link' => url('/api/guest/addresses/' . $address->adrify_code),
+            'share_link' => url('/s/' . $address->share_code),
+            'address' => $address,
         ]);
     }
+
 
     // -------------------------
     // Recherche dynamique
@@ -74,8 +107,8 @@ class AddressController extends Controller
         })
             ->when($query, function ($q) use ($query) {
                 $q->where('street', 'like', "%{$query}%")
-                    ->orWhere('district', 'like', "%{$query}%")
-                    ->orWhere('city', 'like', "%{$query}%")
+                    ->orWhere('quartier', 'like', "%{$query}%")
+                    ->orWhere('commune', 'like', "%{$query}%")
                     ->orWhere('landmark', 'like', "%{$query}%");
             })
             ->get();
