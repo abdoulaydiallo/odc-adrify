@@ -15,7 +15,6 @@ class AddressGuestController extends Controller
     public function show($share_code)
     {
         $address = Address::where('share_code', $share_code)
-            ->where('status', 'shared')
             ->firstOrFail();
 
         return response()->json([
@@ -29,7 +28,6 @@ class AddressGuestController extends Controller
     public function route(Request $request, $share_code)
     {
         $address = Address::where('share_code', $share_code)
-            ->where('status', 'shared')
             ->firstOrFail();
 
         $startLat = $request->input('latitude');

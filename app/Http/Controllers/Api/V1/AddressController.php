@@ -30,6 +30,81 @@ class AddressController extends Controller
             'address' => $address
         ]);
     }
+
+    // -------------------------
+    // Feature : Récupérer toutes les adresses
+    // -------------------------
+    public function getUserAddresses(Request $request)
+    {
+        $userId = $request->user()->id;
+
+        $query = Address::where('user_id', $userId)
+            ->orWhereHas('users', fn($q) => $q->where('user_id', $userId));
+
+        // Filtres
+        if ($request->filled('address_type')) {
+            $query->where('address_type', $request->address_type);
+        }
+
+        if ($request->filled('building_type')) {
+            $query->where('building_type', $request->building_type);
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        if ($request->filled('is_validated')) {
+            $query->where('is_validated', filter_var($request->is_validated, FILTER_VALIDATE_BOOLEAN));
+        }
+
+        if ($request->filled('commune')) {
+            $query->where('commune', 'like', '%' . $request->commune . '%');
+        }
+
+        if ($request->filled('prefecture')) {
+            $query->where('prefecture', 'like', '%' . $request->prefecture . '%');
+        }
+
+        // Recherche
+        if ($request->filled('q')) {
+            $search = $request->input('q');
+            $query->where(function ($q) use ($search) {
+                $q->where('street_name', 'like', "%{$search}%")
+                    ->orWhere('quartier', 'like', "%{$search}%")
+                    ->orWhere('commune', 'like', "%{$search}%")
+                    ->orWhere('landmark', 'like', "%{$search}%")
+                    ->orWhere('house_number', 'like', "%{$search}%")
+                    ->orWhere('prefecture', 'like', "%{$search}%");
+            });
+        }
+
+        $addresses = $query->get();
+
+        $data = $addresses->map(fn($address) => [
+            'id' => $address->id,
+            'house_number' => $address->house_number,
+            'street_name' => $address->street_name,
+            'quartier' => $address->quartier,
+            'landmark' => $address->landmark,
+            'commune' => $address->commune,
+            'prefecture' => $address->prefecture,
+            'latitude' => $address->latitude,
+            'longitude' => $address->longitude,
+            'photo' => $address->photo,
+            'address_type' => $address->address_type,
+            'building_type' => $address->building_type,
+            'status' => $address->status,
+            'is_validated' => $address->is_validated,
+            'share_link' => url('/s/' . $address->share_code),
+            'qr_code' => $address->qr_code ?? $this->generateQrCode($address->share_code),
+            'created_at' => $address->created_at?->toDateTimeString(),
+            'updated_at' => $address->updated_at?->toDateTimeString(),
+        ]);
+
+        return response()->json($data);
+    }
+
     // -------------------------
     // Feature : Cartographie
     // -------------------------
@@ -49,6 +124,7 @@ class AddressController extends Controller
             'house_number' => $address->house_number,
             'street_name' => $address->street_name,
             'quartier' => $address->quartier,
+            'landmark' => $address->landmark,
             'commune' => $address->commune,
             'prefecture' => $address->prefecture,
             'latitude' => $address->latitude,
@@ -92,7 +168,6 @@ class AddressController extends Controller
         ]);
     }
 
-
     // -------------------------
     // Recherche dynamique
     // -------------------------
@@ -115,9 +190,9 @@ class AddressController extends Controller
 
         return response()->json($addresses);
     }
-    
+
     // -------------------------
-    // INDEX : liste des adresses accessibles à l’utilisateur
+    // INDEX : liste des adresses accessibles à l'utilisateur
     // -------------------------
     public function index(Request $request)
     {
@@ -188,7 +263,6 @@ class AddressController extends Controller
         return response()->json($address);
     }
 
-
     // -------------------------
     // CRUD : destroy
     // -------------------------
@@ -204,7 +278,6 @@ class AddressController extends Controller
 
         return response()->json(['message' => 'Adresse supprimée avec succès']);
     }
-
 
     // -------------------------
     // Helpers

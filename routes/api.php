@@ -22,7 +22,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::get('/logout', [AuthController::class, 'logout']);
 
     // Adresses : fonctionnalités spécifiques
-    Route::get('addresses/map', [AddressController::class, 'map']);              // Cartographie
+    Route::get('addresses/map', [AddressController::class, 'getUserAddresses']);              // Cartographie
     Route::get('addresses/search', [AddressController::class, 'search']);       // Recherche dynamique
     Route::get('addresses/{id}/share', [AddressController::class, 'share']);   // Partage
     Route::post('addresses/{id}/validate', [AddressController::class, 'validateAddress']); // Validation GPS / workflow
